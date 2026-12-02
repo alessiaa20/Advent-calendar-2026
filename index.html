@@ -208,6 +208,8 @@ const WIDE=[1,6,12,17,20,24];
 const $=s=>document.querySelector(s);
 const grid=$("#grid"),dlg=$("#dlg");
 let opened=new Set(),data={},cur=0,iv=null;
+/* Practice tree (day 2) shared state: synced live through the cloud */
+window.treeState={};window.treePending={};window.renderTree=null;
 try{data=JSON.parse(localStorage.getItem("advent-data")||"{}")}catch(e){}
 /* Open doors are no longer reset on load: they come from the shared cloud copy */
 const save=()=>{try{localStorage.setItem("advent-open",JSON.stringify([...opened]));localStorage.setItem("advent-data",JSON.stringify(data))}catch(e){} window.cloudSave&&window.cloudSave()};
@@ -258,7 +260,7 @@ function burst(x,y){
   }
 }
 function showDay(d){
-  clearInterval(iv);cur=d;const a=D[d-1];data[d]=data[d]||{};
+  clearInterval(iv);window.renderTree=null;cur=d;const a=D[d-1];data[d]=data[d]||{};
   $("#dbody").innerHTML=`<div class="dt">December ${d}</div><h2>${a[1]}</h2><p class="d">${a[2]}</p><h4>How to do it</h4><ol>${a[3].map(s=>`<li>${s}</li>`).join("")}</ol><div id="ws"></div>
   <label class="switch" style="margin-top:1.1rem"><input type="checkbox" id="dn" ${data[d].done?"checked":""}> Done together</label>
   <h4>Our memory from today</h4><textarea id="mem" placeholder="What made today special?">${data[d].mem||""}</textarea>
@@ -313,11 +315,31 @@ function widget(w,d){
     me.onclick=fin("You");pt.onclick=fin("Partner");
   }else if(t==="tree"){
     const em=["🔴","⭐","🎁","🔔","💛","❄️","🍬"];let sel=em[0];
-    b.innerHTML=`<b>Quick practice tree</b> <small>(tap the tree to hang ornaments)</small><div class="pal">${em.map((e,i)=>`<button type="button" class="${i?"":"on"}">${e}</button>`).join("")}</div><div class="tree"><div class="cone"></div><div class="trunk"></div></div><button class="ghost" type="button">Clear</button>`;
+    b.innerHTML=`<b>Quick practice tree</b> <small>(tap the tree to hang ornaments, you both see them live)</small><div class="pal">${em.map((e,i)=>`<button type="button" class="${i?"":"on"}">${e}</button>`).join("")}</div><div class="tree"><div class="cone"></div><div class="trunk"></div></div><button class="ghost" type="button">Clear</button>`;
     const tr=b.querySelector(".tree");
+    /* Draw every ornament from the shared state (positions are stored as fractions so both screens match) */
+    const paint=()=>{
+      const st=window.treeState||{};
+      tr.querySelectorAll(".o").forEach(o=>{if(!st[o.dataset.id])o.remove()});
+      Object.keys(st).forEach(id=>{
+        if(tr.querySelector('.o[data-id="'+id+'"]'))return;
+        const v=st[id],o=document.createElement("span");
+        o.className="o";o.dataset.id=id;o.textContent=v.e;o.style.left=(v.x*100)+"%";o.style.top=(v.y*100)+"%";tr.appendChild(o);
+      });
+    };
+    window.renderTree=paint;paint();
     b.querySelectorAll(".pal button").forEach(x=>x.onclick=()=>{b.querySelectorAll(".pal button").forEach(y=>y.classList.remove("on"));x.classList.add("on");sel=x.textContent});
-    tr.onclick=e=>{const r=tr.getBoundingClientRect(),o=document.createElement("span");o.className="o";o.textContent=sel;o.style.left=(e.clientX-r.left)+"px";o.style.top=(e.clientY-r.top)+"px";tr.appendChild(o);burst(e.clientX,e.clientY)};
-    b.querySelector(".ghost").onclick=()=>tr.querySelectorAll(".o").forEach(x=>x.remove());
+    tr.onclick=e=>{
+      const r=tr.getBoundingClientRect();
+      const id=Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+      const v={e:sel,x:Math.min(1,Math.max(0,(e.clientX-r.left)/r.width)),y:Math.min(1,Math.max(0,(e.clientY-r.top)/r.height))};
+      window.treeState[id]=v;window.treePending[id]=v;
+      paint();save();burst(e.clientX,e.clientY);
+    };
+    b.querySelector(".ghost").onclick=()=>{
+      Object.keys(window.treeState).forEach(id=>{window.treePending[id]=null});
+      window.treeState={};paint();save();
+    };
   }else if(t==="twist"){
     let sc=[0,0];b.innerHTML=`<b>Tongue twisters</b><div class="big">Tap “Next” to begin</div><div class="row"><button class="ghost gold" type="button">Next twister</button><button class="ghost" type="button">You +1</button><button class="ghost" type="button">Partner +1</button></div><p class="d" style="margin:.6rem 0 0">You 0 · Partner 0</p>`;
     const [nx,a,p]=b.querySelectorAll("button"),big=b.querySelector(".big"),o=b.querySelector("p");
@@ -590,13 +612,17 @@ window.cloudSave=()=>{
       // only send doors that changed on this device, so two people opening doors at once never overwrite each other
       const openMap={};
       for(let d=1;d<=24;d++){if(opened.has(d)!==!!lastOpen[d])openMap[d]=opened.has(d)}
+      // practice tree: only send the ornaments added or removed on this device (null = removed), so both people can decorate at once
+      const tp=Object.assign({},window.treePending);
       await setDoc(ref,JSON.parse(JSON.stringify({
         data,
         openMap,
         meta:{n1:meta.n1||"",n2:meta.n2||"",gifts:meta.gifts||[]},
+        tree:tp,
         updated:Date.now()
       })),{merge:true});
       Object.assign(lastOpen,openMap);
+      Object.keys(tp).forEach(k=>{if(window.treePending[k]===tp[k])delete window.treePending[k]});
     }catch(e){console.error("Save failed",e)}
   },400);
 };
@@ -616,6 +642,13 @@ onSnapshot(ref,snap=>{
   lastOpen=Object.assign({},v.openMap||{});
   opened.clear();
   for(let d=1;d<=24;d++)if(lastOpen[d])opened.add(d);
+
+  // practice tree: rebuild from the cloud, keeping anything this device hasn't sent yet
+  const tr=v.tree||{},ts={};
+  Object.keys(tr).forEach(k=>{if(tr[k])ts[k]=tr[k]});
+  Object.keys(window.treePending).forEach(k=>{if(window.treePending[k])ts[k]=window.treePending[k];else delete ts[k]});
+  window.treeState=ts;
+  window.renderTree&&window.renderTree();
 
   $("#n1").value=meta.n1||"";
   $("#n2").value=meta.n2||"";
