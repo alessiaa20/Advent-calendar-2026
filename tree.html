@@ -48,6 +48,7 @@ small{font-size:10px;line-height:1.1;text-align:center}
 
 <div id="top">
   <div class="pill">🎄 Our Cozy Tree <span id="cnt"></span></div>
+  <div class="pill"><button id="save">💾 Save</button><button id="load">📂 Load</button><button id="pdf">📄 PDF</button></div>
   <div class="pill"><span id="dot"></span><span id="status">Solo mode</span><button id="invite">💌 Invite</button></div>
 </div>
 
@@ -298,8 +299,32 @@ $('#invite').onclick=()=>$('#modal').style.display='flex';
 $('#copy').onclick=async e=>{try{await navigator.clipboard.writeText(link());e.currentTarget.textContent='Copied! 💌';}catch(x){prompt('Copy this invite link:',link());}};
 if(location.hash.length>1){$('#modal').style.display='none';join(location.hash.slice(1));}
 
+/* ---------- save / load / PDF ---------- */
+const KEY='cozytree-saved';
+const flash=m=>{const h=$('#hint');h.textContent=m;h.style.opacity=1;clearTimeout(flash.t);flash.t=setTimeout(()=>h.style.opacity=0,2600);};
+$('#save').onclick=()=>{try{localStorage.setItem(KEY,JSON.stringify([...items.values()].map(v=>v.it)));flash('Tree saved 💾 ('+items.size+' decorations)');}catch(e){flash('Could not save here');}};
+function loadSaved(bcast){let a;try{a=JSON.parse(localStorage.getItem(KEY)||'null');}catch(e){}if(!a)return false;clearAll();if(bcast)send({t:'clr'});a.forEach(it=>{put(it);mine.push(it.id);if(bcast)send({t:'add',it});});return true;}
+$('#load').onclick=()=>flash(loadSaved(true)?'Saved tree loaded 📂':'No saved tree yet');
+const loadJs=src=>new Promise((ok,no)=>{const s=document.createElement('script');s.src=src;s.onload=ok;s.onerror=no;document.head.appendChild(s);});
+$('#pdf').onclick=async()=>{
+ try{flash('Making your PDF…');
+  if(!window.jspdf)await loadJs('https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js');
+  const gv=ghost&&ghost.visible;if(ghost)ghost.visible=false;pcur.visible=false;
+  R.render(scene,cam);const img=cv.toDataURL('image/jpeg',.92);
+  if(gv)ghost.visible=true;
+  const w=cv.width,h=cv.height,pdf=new window.jspdf.jsPDF({orientation:w>=h?'l':'p',unit:'mm',format:'a4'});
+  const pw=pdf.internal.pageSize.getWidth(),ph=pdf.internal.pageSize.getHeight(),m=10,top=24;
+  const s=Math.min((pw-2*m)/w,(ph-top-m)/h),iw=w*s,ih=h*s;
+  pdf.setFont('helvetica','bold');pdf.setFontSize(20);pdf.text('Our Cozy Tree',pw/2,14,{align:'center'});
+  pdf.setFont('helvetica','normal');pdf.setFontSize(10);pdf.text(items.size+' decorations - '+new Date().toLocaleDateString(),pw/2,20,{align:'center'});
+  pdf.addImage(img,'JPEG',(pw-iw)/2,top,iw,ih);
+  pdf.save('Our-Cozy-Tree.pdf');flash('PDF saved ✓');
+ }catch(e){console.error(e);flash('Could not make the PDF');}
+};
+
 /* ---------- loop ---------- */
 renderTabs();renderItems();setGhost();cnt();
+if(location.hash.length<=1)loadSaved(false);
 let last=performance.now();
 function loop(now){requestAnimationFrame(loop);const dt=Math.min((now-last)/1000,.05),t=now/1000;last=now;
  for(const{g}of items.values()){const u=g.userData,a=(now-u.born)/600,k=a>=1?1:Math.max(0,1-Math.exp(-6*a)*Math.cos(12*a));g.scale.setScalar(Math.max(.001,u.bs*k));
