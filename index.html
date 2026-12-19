@@ -134,6 +134,19 @@ h1.jump{animation:jump .8s cubic-bezier(.3,1.6,.5,1)}
 /* ===== Visual magic effects ===== */
 button.lnk{font:inherit;font-size:.88rem;background:transparent;cursor:pointer}
 #fxBtns .lnk:hover{transform:translateY(-3px) scale(1.05)}
+
+/* ===== Still-to-do panel ===== */
+.todo{flex-direction:column;align-items:stretch;border-color:rgba(232,185,90,.65);box-shadow:0 0 30px rgba(232,185,90,.12)}
+.todo h2{font-family:var(--serif);font-weight:800;font-size:clamp(1.6rem,5vw,2.6rem);line-height:1.05;color:var(--gold2)}
+.todo small{display:block;margin-top:.35rem;color:#a9c4bc}
+.todochips{display:flex;flex-wrap:wrap;gap:.5rem;margin-top:1rem}
+.tchip{font:inherit;font-size:.9rem;display:flex;align-items:center;gap:.5rem;color:var(--snow);background:rgba(244,239,230,.08);border:1px solid rgba(244,239,230,.35);border-radius:99px;padding:.3rem .9rem .3rem .3rem;cursor:pointer;transition:transform .2s,background .2s}
+.tchip:hover{transform:translateY(-2px);background:rgba(244,239,230,.16)}
+.tchip b{font-family:var(--serif);min-width:1.9rem;height:1.9rem;border-radius:50%;display:grid;place-items:center;background:var(--berry);color:var(--gold2);font-size:.95rem}
+.tchip.today{border-color:var(--gold2);box-shadow:0 0 14px 2px rgba(246,217,143,.5)}
+.tchip.today b{background:var(--gold);color:#2a1a07}
+.tchip.future{opacity:.45}
+.tchip.future b{background:#2d5a55}
 </style>
 </head>
 <body>
@@ -148,6 +161,10 @@ button.lnk{font:inherit;font-size:.88rem;background:transparent;cursor:pointer}
     <a class="lnk gold drive-link" target="_blank" rel="noopener" href="https://drive.google.com/drive/folders/18any2-EWqiZTSojLRKOTq_ZzU_y5YmYn?usp=sharing">📁 Our shared Drive</a>
     <p class="sub" id="for" style="margin-top:.9rem"></p>
   </header>
+  <section class="bar todo" id="todoBar" aria-label="Days still to do together">
+    <div><h2 id="todoTitle"></h2><small id="todoSub"></small></div>
+    <div class="todochips" id="todoChips"></div>
+  </section>
   <section class="bar" aria-label="Progress and settings">
     <div class="progress"><b id="count">0 of 24 doors open</b><small id="done">0 done together</small><div class="track"><div class="fill" id="fill"></div></div></div>
     <div class="btns">
@@ -247,7 +264,30 @@ function render(){
   const dn=Object.values(data).filter(x=>x.done).length;
   $("#count").textContent=`${opened.size} of 24 doors open`;
   $("#done").textContent=`${dn} done together`;
-  $("#fill").style.width=(opened.size/24*100)+"%";extras();
+  $("#fill").style.width=(opened.size/24*100)+"%";extras();pending();
+}
+/* Big panel at the top: every day not yet marked "Done together" */
+function pending(){
+  const box=$("#todoChips");if(!box)return;
+  const left=[];
+  for(let d=1;d<=24;d++)if(!(data[d]&&data[d].done))left.push(d);
+  const ready=left.filter(canOpen).length;
+  $("#todoTitle").textContent=left.length
+    ?`${left.length} day${left.length===1?"":"s"} still to do together`
+    :"🎉 Every day is done together!";
+  $("#todoSub").textContent=left.length
+    ?(ready?`${ready} ready now · ${left.length-ready} not unlocked yet`:"Nothing to catch up on. The next door unlocks soon.")
+    :"Merry Christmas ♥";
+  box.innerHTML="";
+  left.forEach(d=>{
+    const b=document.createElement("button");
+    b.type="button";
+    b.className="tchip"+(isToday(d)?" today":!canOpen(d)?" future":"");
+    b.innerHTML=`<b>${d}</b><span>${D[d-1][0]} ${D[d-1][1]}</span>`;
+    b.title=canOpen(d)?"Open day "+d:"Opens on December "+d;
+    b.onclick=e=>opened.has(d)?showDay(d):tryOpen(d,e);
+    box.appendChild(b);
+  });
 }
 $("#reset").addEventListener("click",()=>{opened.clear();save();render();toast("All doors are closed again. Your notes are kept.")});
 let tt;function toast(m){const t=$("#toast");t.textContent=m;t.classList.add("show");clearTimeout(tt);tt=setTimeout(()=>t.classList.remove("show"),2800)}
